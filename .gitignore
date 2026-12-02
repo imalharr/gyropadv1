@@ -1,0 +1,32 @@
+# TLS certificates & private keys (runtime stores these in %APPDATA%\GyroWheel\)
+key.pem
+cert.pem
+*.pem
+*.key
+cert_ip.txt
+
+# PyInstaller build artifacts (keep GyroWheel.spec tracked)
+build/
+dist/
+*.exe
+
+# Python caches & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+
+# Rust build artifacts (keep gyrowheel-rs/Cargo.lock tracked)
+gyrowheel-rs/target/
+target/
+**/*.rs.bk
+
+# Environment secrets, logs, & OS/editor metadata
+.env
+.env.*
+*.log
+.DS_Store
+Thumbs.db

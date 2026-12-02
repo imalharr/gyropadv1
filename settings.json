@@ -1,0 +1,7 @@
+{
+  "max_angle": 25.0,
+  "deadzone": 1.0,
+  "smoothing": 0.55,
+  "invert": false,
+  "center_offset": 0.0
+}

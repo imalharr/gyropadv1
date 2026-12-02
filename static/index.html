@@ -1,0 +1,1541 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>GyroWheel Controller</title>
+<style>
+  *, *::before, *::after {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background-color: #0b0b0b;
+    color: #e8e8e8;
+    font-family: system-ui, -apple-system, sans-serif;
+    touch-action: none;
+    overscroll-behavior: none;
+  }
+
+  /* Top compact HUD bar */
+  #topbar {
+    position: fixed;
+    top: 4px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background-color: #161616;
+    border: 1px solid #333333;
+    padding: 4px 10px;
+    z-index: 50;
+    height: 36px;
+  }
+
+  #status-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background-color: #cc2929;
+    flex-shrink: 0;
+  }
+
+  #status-dot.connected {
+    background-color: #26b84c;
+  }
+
+  #layout-badge {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: #cccccc;
+    letter-spacing: 0.05em;
+    padding: 0 4px;
+    white-space: nowrap;
+  }
+
+  .hud-btn {
+    background-color: #242424;
+    color: #f0f0f0;
+    border: 1px solid #444444;
+    padding: 4px 10px;
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    cursor: pointer;
+    height: 26px;
+  }
+
+  .hud-btn.active {
+    background-color: #2b7de9;
+    border-color: #5ca0ff;
+    color: #ffffff;
+  }
+
+  #roll-readout {
+    font-family: ui-monospace, monospace;
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: #cccccc;
+    min-width: 54px;
+    text-align: right;
+  }
+
+  /* Unobtrusive corner RTT readout */
+  #rtt-corner {
+    position: fixed;
+    bottom: 4px;
+    right: 8px;
+    font-family: ui-monospace, monospace;
+    font-size: 0.7rem;
+    color: #666666;
+    pointer-events: none;
+    z-index: 40;
+  }
+
+  /* Hidden debug overlay */
+  #debug-overlay {
+    position: fixed;
+    top: 44px;
+    left: 8px;
+    background-color: rgba(16, 16, 16, 0.92);
+    border: 1px solid #333333;
+    padding: 6px 10px;
+    font-family: ui-monospace, monospace;
+    font-size: 0.72rem;
+    color: #b8b8b8;
+    line-height: 1.4;
+    pointer-events: none;
+    z-index: 45;
+    display: none;
+  }
+
+  #debug-overlay.visible {
+    display: block;
+  }
+
+  /* Main canvas container for layout elements */
+  #stage {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  .ctrl-el {
+    position: absolute;
+    background-color: #161616;
+    border: 2px solid #333333;
+    color: #d8d8d8;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-width: 64px;
+    min-height: 64px;
+    overflow: hidden;
+    touch-action: none;
+  }
+
+  .ctrl-el.pressed {
+    background-color: #2b579a;
+    border-color: #5ca0ff;
+    color: #ffffff;
+  }
+
+  .ctrl-el.latched {
+    background-color: #1e5631;
+    border-color: #38b058;
+    color: #ffffff;
+  }
+
+  .ctrl-el.pedal-brake.pressed {
+    background-color: #5a1e1e;
+    border-color: #d14949;
+    color: #ffffff;
+  }
+
+  .ctrl-el.pedal-gas.pressed {
+    background-color: #1d4d2b;
+    border-color: #34b857;
+    color: #ffffff;
+  }
+
+  .ctrl-label {
+    font-size: 0.95rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-align: center;
+    pointer-events: none;
+    z-index: 3;
+    padding: 0 4px;
+  }
+
+  .ctrl-sub {
+    font-size: 0.65rem;
+    font-weight: 600;
+    color: #888888;
+    margin-top: 2px;
+    pointer-events: none;
+    z-index: 3;
+  }
+
+  /* Slider fill bar */
+  .slider-fill {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 0%;
+    background-color: #2b7de9;
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  .ctrl-el.pedal-brake .slider-fill {
+    background-color: #8a2424;
+  }
+
+  .ctrl-el.pedal-gas .slider-fill {
+    background-color: #1e6b34;
+  }
+
+  /* Virtual Joystick */
+  .joy-ring {
+    position: relative;
+    width: 78%;
+    height: 78%;
+    max-width: 160px;
+    max-height: 160px;
+    aspect-ratio: 1 / 1;
+    border: 2px solid #444444;
+    border-radius: 50%;
+    background-color: #101010;
+    pointer-events: none;
+  }
+
+  .joy-knob {
+    position: absolute;
+    width: 38%;
+    height: 38%;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    background-color: #444444;
+    border: 2px solid #888888;
+    pointer-events: none;
+  }
+
+  .ctrl-el.pressed .joy-knob {
+    background-color: #2b7de9;
+    border-color: #ffffff;
+  }
+
+  /* D-Pad 3x3 grid */
+  .dpad-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    grid-template-rows: 1fr 1fr 1fr;
+    width: 92%;
+    height: 92%;
+    pointer-events: none;
+  }
+
+  .dpad-cell {
+    background-color: #222222;
+    border: 1px solid #3a3a3a;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.85rem;
+    font-weight: 800;
+    color: #cccccc;
+  }
+
+  .dpad-cell.active {
+    background-color: #2b7de9;
+    color: #ffffff;
+  }
+
+  .dpad-empty {
+    background-color: transparent;
+  }
+
+  /* Edit mode visuals */
+  body.edit-mode .ctrl-el {
+    border: 2px dashed #e0a82e;
+  }
+
+  .resize-handle {
+    display: none;
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: 24px;
+    height: 24px;
+    background-color: #e0a82e;
+    color: #000000;
+    font-size: 0.7rem;
+    font-weight: 900;
+    align-items: center;
+    justify-content: center;
+    z-index: 10;
+  }
+
+  body.edit-mode .resize-handle {
+    display: flex;
+  }
+
+  /* Modals (Menu & Property Editor) */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background-color: rgba(0, 0, 0, 0.78);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 80;
+  }
+
+  .modal-backdrop.open {
+    display: flex;
+  }
+
+  .modal-box {
+    background-color: #181818;
+    border: 2px solid #383838;
+    width: 440px;
+    max-width: 94vw;
+    max-height: 92vh;
+    overflow-y: auto;
+    padding: 14px 16px;
+  }
+
+  .modal-title {
+    font-size: 1rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    color: #ffffff;
+    margin-bottom: 10px;
+    border-bottom: 1px solid #333333;
+    padding-bottom: 6px;
+  }
+
+  .form-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+    gap: 8px;
+  }
+
+  .form-row label {
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: #cccccc;
+    min-width: 110px;
+  }
+
+  .form-row input[type="text"],
+  .form-row input[type="number"],
+  .form-row select {
+    flex: 1;
+    background-color: #101010;
+    color: #f0f0f0;
+    border: 1px solid #444444;
+    padding: 6px 8px;
+    font-size: 0.85rem;
+    font-weight: 600;
+  }
+
+  .btn-row {
+    display: flex;
+    gap: 8px;
+    margin-top: 10px;
+    flex-wrap: wrap;
+  }
+
+  .modal-btn {
+    flex: 1;
+    background-color: #2a2a2a;
+    color: #f0f0f0;
+    border: 1px solid #444444;
+    padding: 8px 10px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    cursor: pointer;
+    text-align: center;
+    min-width: 80px;
+  }
+
+  .modal-btn.primary {
+    background-color: #2b7de9;
+    border-color: #4c95f5;
+    color: #ffffff;
+  }
+
+  .modal-btn.danger {
+    background-color: #6e1e1e;
+    border-color: #a33232;
+    color: #ffffff;
+  }
+
+  /* Tap-to-start overlay */
+  #start-overlay {
+    position: fixed;
+    inset: 0;
+    background-color: #0b0b0b;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+    cursor: pointer;
+    border: 4px solid #262626;
+  }
+
+  #start-overlay.hidden {
+    display: none;
+  }
+
+  #start-title {
+    font-size: 2.3rem;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    color: #ffffff;
+    margin-bottom: 10px;
+  }
+
+  #start-sub {
+    font-size: 0.95rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    color: #888888;
+  }
+</style>
+</head>
+<body>
+
+<div id="topbar">
+  <div id="status-dot" title="WebSocket Status"></div>
+  <div id="layout-badge">RACING</div>
+  <button id="edit-btn" class="hud-btn" type="button">EDIT</button>
+  <button id="add-btn" class="hud-btn" type="button" style="display:none;">+ ADD</button>
+  <button id="menu-btn" class="hud-btn" type="button">MENU</button>
+  <div id="roll-readout">+0.0&deg;</div>
+</div>
+
+<div id="stage"></div>
+
+<div id="debug-overlay"></div>
+<div id="rtt-corner">RTT: -- ms</div>
+
+<!-- Layout & Settings Menu Modal -->
+<div id="menu-modal" class="modal-backdrop">
+  <div class="modal-box">
+    <div class="modal-title">CONTROLLER MENU &amp; LAYOUTS</div>
+    <div class="form-row">
+      <label for="menu-layout-select">Active Layout</label>
+      <select id="menu-layout-select"></select>
+    </div>
+    <div class="form-row">
+      <label for="menu-gyro-select">Gyro Steering</label>
+      <select id="menu-gyro-select">
+        <option value="left_stick_x">Left Stick X (Default)</option>
+        <option value="right_stick_x">Right Stick X</option>
+        <option value="off">Off</option>
+      </select>
+    </div>
+    <div class="btn-row">
+      <button id="menu-dup-btn" class="modal-btn" type="button">DUPLICATE</button>
+      <button id="menu-ren-btn" class="modal-btn" type="button">RENAME</button>
+      <button id="menu-del-btn" class="modal-btn danger" type="button">DELETE</button>
+    </div>
+    <div class="btn-row">
+      <button id="menu-reset-btn" class="modal-btn" type="button">RESET PRESETS</button>
+      <button id="menu-debug-btn" class="modal-btn" type="button">DEBUG STATS</button>
+    </div>
+    <div class="btn-row">
+      <button id="menu-close-btn" class="modal-btn primary" type="button">CLOSE</button>
+    </div>
+  </div>
+</div>
+
+<!-- Element Property Editor Modal -->
+<div id="prop-modal" class="modal-backdrop">
+  <div class="modal-box">
+    <div class="modal-title">EDIT CONTROL ELEMENT</div>
+    <div class="form-row">
+      <label for="prop-label">Label</label>
+      <input id="prop-label" type="text" maxlength="20">
+    </div>
+    <div class="form-row">
+      <label for="prop-type">Control Type</label>
+      <select id="prop-type">
+        <option value="button">Button (Momentary)</option>
+        <option value="toggle">Toggle Button (Latching)</option>
+        <option value="slider">Pedal Slider (Analog)</option>
+        <option value="pedal_button">Pedal Button (Digital 0/1)</option>
+        <option value="joystick">Virtual Joystick</option>
+        <option value="dpad">D-Pad Cluster</option>
+        <option value="calibrate">Calibrate Gyro Button</option>
+      </select>
+    </div>
+    <div class="form-row" id="prop-target-row">
+      <label for="prop-target">Target Output</label>
+      <select id="prop-target"></select>
+    </div>
+    <div class="form-row" id="prop-hold-row">
+      <label for="prop-hold">Slider Behavior</label>
+      <select id="prop-hold">
+        <option value="false">Spring Return to 0</option>
+        <option value="true">Hold Position</option>
+      </select>
+    </div>
+    <div class="form-row">
+      <label for="prop-w">Width (%) / Height (%)</label>
+      <input id="prop-w" type="number" min="8" max="60" step="1">
+      <input id="prop-h" type="number" min="12" max="90" step="1">
+    </div>
+    <div class="btn-row">
+      <button id="prop-del-btn" class="modal-btn danger" type="button">DELETE</button>
+      <button id="prop-cancel-btn" class="modal-btn" type="button">CANCEL</button>
+      <button id="prop-save-btn" class="modal-btn primary" type="button">SAVE</button>
+    </div>
+  </div>
+</div>
+
+<div id="start-overlay">
+  <div id="start-title">TAP TO START</div>
+  <div id="start-sub">HOLD PHONE IN LANDSCAPE</div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // Bitmask table matching pad.py
+  const BUTTON_BITS = {
+    A: 1 << 0,
+    B: 1 << 1,
+    X: 1 << 2,
+    Y: 1 << 3,
+    LB: 1 << 4,
+    RB: 1 << 5,
+    BACK: 1 << 6,
+    START: 1 << 7,
+    L3: 1 << 8,
+    R3: 1 << 9,
+    DPAD_UP: 1 << 10,
+    DPAD_DOWN: 1 << 11,
+    DPAD_LEFT: 1 << 12,
+    DPAD_RIGHT: 1 << 13,
+    GUIDE: 1 << 14
+  };
+
+  const TARGET_OPTIONS = [
+    { group: "Xbox 360 Buttons", items: ["A", "B", "X", "Y", "LB", "RB", "BACK", "START", "L3", "R3", "GUIDE", "DPAD_UP", "DPAD_DOWN", "DPAD_LEFT", "DPAD_RIGHT"] },
+    { group: "Xbox 360 Triggers & Axes", items: ["LT", "RT", "LX", "LY", "RX", "RY"] },
+    { group: "Joystick / D-Pad Targets", items: ["left_stick", "right_stick", "wasd", "dpad"] },
+    { group: "Keyboard Keys", items: [
+      "KEY_SPACE", "KEY_SHIFT", "KEY_CTRL", "KEY_ALT", "KEY_ENTER", "KEY_ESC", "KEY_TAB", "KEY_SLASH", "KEY_BACKSPACE",
+      "KEY_UP", "KEY_DOWN", "KEY_LEFT", "KEY_RIGHT",
+      "KEY_W", "KEY_A", "KEY_S", "KEY_D", "KEY_E", "KEY_F", "KEY_Q", "KEY_R", "KEY_T", "KEY_C", "KEY_V", "KEY_Z", "KEY_X",
+      "KEY_B", "KEY_G", "KEY_H", "KEY_I", "KEY_J", "KEY_K", "KEY_L", "KEY_M", "KEY_N", "KEY_O", "KEY_P", "KEY_U", "KEY_Y",
+      "KEY_1", "KEY_2", "KEY_3", "KEY_4", "KEY_5", "KEY_6", "KEY_7", "KEY_8", "KEY_9", "KEY_0",
+      "KEY_F1", "KEY_F2", "KEY_F3", "KEY_F4", "KEY_F5", "KEY_F6", "KEY_F7", "KEY_F8", "KEY_F9", "KEY_F10", "KEY_F11", "KEY_F12"
+    ] }
+  ];
+
+  const stageEl = document.getElementById("stage");
+  const statusDot = document.getElementById("status-dot");
+  const layoutBadge = document.getElementById("layout-badge");
+  const editBtn = document.getElementById("edit-btn");
+  const addBtn = document.getElementById("add-btn");
+  const menuBtn = document.getElementById("menu-btn");
+  const rollReadout = document.getElementById("roll-readout");
+  const rttCorner = document.getElementById("rtt-corner");
+  const debugOverlay = document.getElementById("debug-overlay");
+  const startOverlay = document.getElementById("start-overlay");
+
+  const menuModal = document.getElementById("menu-modal");
+  const menuLayoutSelect = document.getElementById("menu-layout-select");
+  const menuGyroSelect = document.getElementById("menu-gyro-select");
+  const propModal = document.getElementById("prop-modal");
+  const propLabel = document.getElementById("prop-label");
+  const propType = document.getElementById("prop-type");
+  const propTarget = document.getElementById("prop-target");
+  const propHold = document.getElementById("prop-hold");
+  const propW = document.getElementById("prop-w");
+  const propH = document.getElementById("prop-h");
+
+  // Populate target select options
+  TARGET_OPTIONS.forEach(function (grp) {
+    const og = document.createElement("optgroup");
+    og.label = grp.group;
+    grp.items.forEach(function (item) {
+      const opt = document.createElement("option");
+      opt.value = item;
+      opt.textContent = item;
+      og.appendChild(opt);
+    });
+    propTarget.appendChild(og);
+  });
+
+  // Live sensor and network state
+  let currentRoll = 0.0;
+  let hasMotionGravity = false;
+  let ws = null;
+  let reconnectTimer = null;
+  let wakeLockSentinel = null;
+
+  let seq = 0;
+  let skippedFrames = 0;
+  let sentFramesCount = 0;
+  let lastFpsVal = 60;
+  let lastFpsTime = performance.now();
+  let lastRttMs = 0.0;
+  let debugVisible = false;
+  let editMode = false;
+  let editingElementId = null;
+
+  // Layout state
+  let layoutsStore = {
+    active: "Racing",
+    layouts: {}
+  };
+
+  // Runtime control state per element ID
+  // { pressed: bool, latched: bool, value: 0..1000, jx: -1000..1000, jy: -1000..1000, dpadMask: 0 }
+  const runtimeState = {};
+
+  function vibrateShort() {
+    if (typeof navigator.vibrate === "function") {
+      try { navigator.vibrate(14); } catch (_) {}
+    }
+  }
+
+  function getScreenAngle() {
+    if (screen.orientation && typeof screen.orientation.angle === "number") {
+      return screen.orientation.angle;
+    }
+    if (typeof window.orientation === "number") {
+      return window.orientation;
+    }
+    return 90;
+  }
+
+  function getLandscapeSign() {
+    const angle = ((getScreenAngle() % 360) + 360) % 360;
+    return angle === 270 ? -1 : 1;
+  }
+
+  // Sensor handlers ONLY store latest roll in currentRoll; they NEVER send
+  function onDeviceMotion(e) {
+    const ag = e.accelerationIncludingGravity;
+    if (!ag || ag.x === null || ag.y === null) return;
+    const gx = ag.x;
+    const gy = ag.y;
+    if (gx === 0 && gy === 0) return;
+    hasMotionGravity = true;
+    const deg = Math.atan2(gx, gy) * (180 / Math.PI);
+    currentRoll = deg * getLandscapeSign();
+  }
+
+  function onDeviceOrientation(e) {
+    if (hasMotionGravity || e.beta === null) return;
+    currentRoll = -e.beta * getLandscapeSign();
+  }
+
+  function getActiveLayout() {
+    const name = layoutsStore.active;
+    return layoutsStore.layouts[name] || null;
+  }
+
+  // Aggregate all element states into { b, a: [lt, rt, lx, ly, rx, ry], k: [...] }
+  function aggregateOutputs() {
+    const layout = getActiveLayout();
+    let bMask = 0;
+    let lt = 0, rt = 0, lx = 0, ly = 0, rx = 0, ry = 0;
+    const keysSet = new Set();
+
+    if (layout && Array.isArray(layout.elements)) {
+      for (let i = 0; i < layout.elements.length; i++) {
+        const el = layout.elements[i];
+        const st = runtimeState[el.id];
+        if (!st) continue;
+
+        const target = el.target || "";
+        const isToggle = el.type === "toggle" || Boolean(el.toggle);
+        const isActive = isToggle ? Boolean(st.latched) : Boolean(st.pressed);
+
+        if (el.type === "button" || el.type === "toggle") {
+          if (isActive) {
+            if (BUTTON_BITS[target]) {
+              bMask |= BUTTON_BITS[target];
+            } else if (target === "LT") {
+              lt = 1000;
+            } else if (target === "RT") {
+              rt = 1000;
+            } else if (target.indexOf("KEY_") === 0) {
+              keysSet.add(target);
+            }
+          }
+        } else if (el.type === "pedal_button") {
+          if (st.pressed) {
+            if (target === "LT") lt = 1000;
+            else if (target === "RT") rt = 1000;
+            else if (BUTTON_BITS[target]) bMask |= BUTTON_BITS[target];
+            else if (target.indexOf("KEY_") === 0) keysSet.add(target);
+          }
+        } else if (el.type === "slider") {
+          const val = st.value | 0;
+          if (val > 0) {
+            if (target === "LT") lt = Math.max(lt, val);
+            else if (target === "RT") rt = Math.max(rt, val);
+            else if (target === "LX") lx = val;
+            else if (target === "LY") ly = val;
+            else if (target === "RX") rx = val;
+            else if (target === "RY") ry = val;
+          }
+        } else if (el.type === "joystick") {
+          const jx = st.jx | 0;
+          const jy = st.jy | 0;
+          if (target === "left_stick") {
+            lx = Math.max(-1000, Math.min(1000, lx + jx));
+            ly = Math.max(-1000, Math.min(1000, ly + jy));
+          } else if (target === "right_stick") {
+            rx = Math.max(-1000, Math.min(1000, rx + jx));
+            ry = Math.max(-1000, Math.min(1000, ry + jy));
+          } else if (target === "wasd") {
+            if (jy > 320) keysSet.add("KEY_W");
+            if (jy < -320) keysSet.add("KEY_S");
+            if (jx < -320) keysSet.add("KEY_A");
+            if (jx > 320) keysSet.add("KEY_D");
+          }
+        } else if (el.type === "dpad") {
+          bMask |= (st.dpadMask | 0);
+        }
+      }
+    }
+
+    return {
+      b: bMask,
+      a: [lt, rt, lx, ly, rx, ry],
+      k: Array.from(keysSet)
+    };
+  }
+
+  // Send compact frame immediately (used by both 60 Hz timer and button press/release edges)
+  function sendFrameNow() {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    if (ws.bufferedAmount > 2048) {
+      skippedFrames++;
+      return;
+    }
+
+    seq = (seq + 1) & 0x7fffffff;
+    const out = aggregateOutputs();
+    const layout = getActiveLayout();
+    const frame = {
+      s: seq,
+      t: Math.round(performance.now()),
+      r: Math.round(currentRoll * 100) / 100,
+      b: out.b,
+      a: out.a
+    };
+    if (out.k.length > 0) {
+      frame.k = out.k;
+    }
+    if (layout && layout.gyro) {
+      frame.g = layout.gyro;
+    }
+    ws.send(JSON.stringify(frame));
+    sentFramesCount++;
+  }
+
+  // Render active layout onto #stage
+  function renderStage() {
+    stageEl.innerHTML = "";
+    const layout = getActiveLayout();
+    if (!layout) return;
+
+    layoutBadge.textContent = (layout.name || layoutsStore.active).toUpperCase();
+
+    layout.elements.forEach(function (el) {
+      if (!runtimeState[el.id]) {
+        runtimeState[el.id] = { pressed: false, latched: false, value: 0, jx: 0, jy: 0, dpadMask: 0 };
+      }
+      const st = runtimeState[el.id];
+
+      const dom = document.createElement("div");
+      dom.className = "ctrl-el";
+      dom.dataset.id = el.id;
+
+      if (el.target === "LT" || (el.label && el.label.toUpperCase().indexOf("BRAKE") !== -1)) {
+        dom.classList.add("pedal-brake");
+      } else if (el.target === "RT" || (el.label && el.label.toUpperCase().indexOf("GAS") !== -1)) {
+        dom.classList.add("pedal-gas");
+      }
+
+      if (st.latched) dom.classList.add("latched");
+
+      dom.style.left = el.x + "%";
+      dom.style.top = el.y + "%";
+      dom.style.width = el.w + "%";
+      dom.style.height = el.h + "%";
+
+      if (el.type === "slider") {
+        const fill = document.createElement("div");
+        fill.className = "slider-fill";
+        fill.style.height = (st.value / 10) + "%";
+        dom.appendChild(fill);
+
+        const lbl = document.createElement("div");
+        lbl.className = "ctrl-label";
+        lbl.textContent = el.label;
+        dom.appendChild(lbl);
+
+        const sub = document.createElement("div");
+        sub.className = "ctrl-sub";
+        sub.textContent = el.hold ? "HOLD (" + Math.round(st.value / 10) + "%)" : Math.round(st.value / 10) + "%";
+        dom.appendChild(sub);
+
+        bindSliderInteraction(dom, el, fill, sub);
+      } else if (el.type === "joystick") {
+        const ring = document.createElement("div");
+        ring.className = "joy-ring";
+        const knob = document.createElement("div");
+        knob.className = "joy-knob";
+        ring.appendChild(knob);
+        dom.appendChild(ring);
+
+        const sub = document.createElement("div");
+        sub.className = "ctrl-sub";
+        sub.textContent = el.label;
+        dom.appendChild(sub);
+
+        bindJoystickInteraction(dom, el, ring, knob);
+      } else if (el.type === "dpad") {
+        const grid = document.createElement("div");
+        grid.className = "dpad-grid";
+        const cells = {};
+        const layout3x3 = [
+          null, "UP", null,
+          "LEFT", null, "RIGHT",
+          null, "DOWN", null
+        ];
+        layout3x3.forEach(function (dir) {
+          const c = document.createElement("div");
+          if (dir) {
+            c.className = "dpad-cell";
+            c.textContent = dir[0];
+            cells[dir] = c;
+          } else {
+            c.className = "dpad-empty";
+          }
+          grid.appendChild(c);
+        });
+        dom.appendChild(grid);
+        bindDpadInteraction(dom, el, cells);
+      } else {
+        const lbl = document.createElement("div");
+        lbl.className = "ctrl-label";
+        lbl.textContent = el.label;
+        dom.appendChild(lbl);
+
+        const sub = document.createElement("div");
+        sub.className = "ctrl-sub";
+        sub.textContent = el.type === "calibrate" ? "GYRO CENTER" : el.target;
+        dom.appendChild(sub);
+
+        bindButtonInteraction(dom, el);
+      }
+
+      // Edit mode resize handle
+      const handle = document.createElement("div");
+      handle.className = "resize-handle";
+      handle.textContent = "+";
+      dom.appendChild(handle);
+
+      bindEditDragAndResize(dom, handle, el);
+      stageEl.appendChild(dom);
+    });
+  }
+
+  function bindButtonInteraction(dom, el) {
+    const activePointers = new Set();
+
+    dom.addEventListener("pointerdown", function (e) {
+      if (editMode) return;
+      e.preventDefault();
+      try { dom.setPointerCapture(e.pointerId); } catch (_) {}
+
+      const st = runtimeState[el.id];
+      const wasEmpty = activePointers.size === 0;
+      activePointers.add(e.pointerId);
+
+      if (wasEmpty) {
+        vibrateShort();
+        if (el.type === "calibrate") {
+          dom.classList.add("pressed");
+          if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send('{"cmd":"calibrate"}');
+          }
+          return;
+        }
+        const isToggle = el.type === "toggle" || Boolean(el.toggle);
+        if (isToggle) {
+          st.latched = !st.latched;
+          dom.classList.toggle("latched", st.latched);
+        } else {
+          st.pressed = true;
+          dom.classList.add("pressed");
+        }
+        sendFrameNow();
+      }
+    });
+
+    function onRelease(e) {
+      if (!activePointers.has(e.pointerId)) return;
+      activePointers.delete(e.pointerId);
+      if (activePointers.size === 0) {
+        const st = runtimeState[el.id];
+        dom.classList.remove("pressed");
+        if (el.type !== "toggle" && !el.toggle && el.type !== "calibrate") {
+          if (st.pressed) {
+            st.pressed = false;
+            sendFrameNow();
+          }
+        }
+      }
+    }
+
+    dom.addEventListener("pointerup", onRelease);
+    dom.addEventListener("pointercancel", onRelease);
+    dom.addEventListener("lostpointercapture", onRelease);
+  }
+
+  function bindSliderInteraction(dom, el, fillEl, subEl) {
+    let activePointerId = null;
+
+    function updateFromClientY(clientY) {
+      const rect = dom.getBoundingClientRect();
+      if (rect.height <= 0) return;
+      const ratio = (clientY - rect.top) / rect.height;
+      const clamped = Math.max(0.0, Math.min(1.0, ratio));
+      const val = Math.round(clamped * 1000);
+      runtimeState[el.id].value = val;
+      fillEl.style.height = (val / 10) + "%";
+      subEl.textContent = (el.hold ? "HOLD " : "") + Math.round(val / 10) + "%";
+    }
+
+    dom.addEventListener("pointerdown", function (e) {
+      if (editMode) return;
+      e.preventDefault();
+      if (activePointerId !== null) return;
+      activePointerId = e.pointerId;
+      try { dom.setPointerCapture(e.pointerId); } catch (_) {}
+      dom.classList.add("pressed");
+      vibrateShort();
+      updateFromClientY(e.clientY);
+      sendFrameNow();
+    });
+
+    dom.addEventListener("pointermove", function (e) {
+      if (editMode || e.pointerId !== activePointerId) return;
+      updateFromClientY(e.clientY);
+    });
+
+    function onRelease(e) {
+      if (e.pointerId !== activePointerId) return;
+      activePointerId = null;
+      dom.classList.remove("pressed");
+      if (!el.hold) {
+        runtimeState[el.id].value = 0;
+        fillEl.style.height = "0%";
+        subEl.textContent = "0%";
+        sendFrameNow();
+      }
+    }
+
+    dom.addEventListener("pointerup", onRelease);
+    dom.addEventListener("pointercancel", onRelease);
+    dom.addEventListener("lostpointercapture", onRelease);
+  }
+
+  function bindJoystickInteraction(dom, el, ringEl, knobEl) {
+    let activePointerId = null;
+
+    function updateFromPoint(clientX, clientY) {
+      const rect = ringEl.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const maxR = Math.max(16, rect.width / 2);
+
+      let dx = clientX - cx;
+      let dy = clientY - cy;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxR) {
+        dx = (dx / dist) * maxR;
+        dy = (dy / dist) * maxR;
+      }
+
+      const normX = Math.round((dx / maxR) * 1000);
+      const normY = Math.round((-dy / maxR) * 1000); // Up on screen = +Y
+      runtimeState[el.id].jx = normX;
+      runtimeState[el.id].jy = normY;
+
+      const pctX = 50 + (dx / maxR) * 32;
+      const pctY = 50 + (dy / maxR) * 32;
+      knobEl.style.left = pctX + "%";
+      knobEl.style.top = pctY + "%";
+    }
+
+    dom.addEventListener("pointerdown", function (e) {
+      if (editMode) return;
+      e.preventDefault();
+      if (activePointerId !== null) return;
+      activePointerId = e.pointerId;
+      try { dom.setPointerCapture(e.pointerId); } catch (_) {}
+      dom.classList.add("pressed");
+      vibrateShort();
+      updateFromPoint(e.clientX, e.clientY);
+      sendFrameNow();
+    });
+
+    dom.addEventListener("pointermove", function (e) {
+      if (editMode || e.pointerId !== activePointerId) return;
+      updateFromPoint(e.clientX, e.clientY);
+    });
+
+    function onRelease(e) {
+      if (e.pointerId !== activePointerId) return;
+      activePointerId = null;
+      dom.classList.remove("pressed");
+      runtimeState[el.id].jx = 0;
+      runtimeState[el.id].jy = 0;
+      knobEl.style.left = "50%";
+      knobEl.style.top = "50%";
+      sendFrameNow();
+    }
+
+    dom.addEventListener("pointerup", onRelease);
+    dom.addEventListener("pointercancel", onRelease);
+    dom.addEventListener("lostpointercapture", onRelease);
+  }
+
+  function bindDpadInteraction(dom, el, cells) {
+    let activePointerId = null;
+
+    function updateDpad(clientX, clientY) {
+      const rect = dom.getBoundingClientRect();
+      const nx = (clientX - rect.left) / rect.width - 0.5;
+      const ny = (clientY - rect.top) / rect.height - 0.5;
+
+      let mask = 0;
+      if (ny < -0.14) mask |= BUTTON_BITS.DPAD_UP;
+      if (ny > 0.14) mask |= BUTTON_BITS.DPAD_DOWN;
+      if (nx < -0.14) mask |= BUTTON_BITS.DPAD_LEFT;
+      if (nx > 0.14) mask |= BUTTON_BITS.DPAD_RIGHT;
+
+      const prev = runtimeState[el.id].dpadMask;
+      runtimeState[el.id].dpadMask = mask;
+
+      cells.UP.classList.toggle("active", Boolean(mask & BUTTON_BITS.DPAD_UP));
+      cells.DOWN.classList.toggle("active", Boolean(mask & BUTTON_BITS.DPAD_DOWN));
+      cells.LEFT.classList.toggle("active", Boolean(mask & BUTTON_BITS.DPAD_LEFT));
+      cells.RIGHT.classList.toggle("active", Boolean(mask & BUTTON_BITS.DPAD_RIGHT));
+
+      if (mask !== prev) {
+        sendFrameNow();
+      }
+    }
+
+    dom.addEventListener("pointerdown", function (e) {
+      if (editMode) return;
+      e.preventDefault();
+      if (activePointerId !== null) return;
+      activePointerId = e.pointerId;
+      try { dom.setPointerCapture(e.pointerId); } catch (_) {}
+      vibrateShort();
+      updateDpad(e.clientX, e.clientY);
+    });
+
+    dom.addEventListener("pointermove", function (e) {
+      if (editMode || e.pointerId !== activePointerId) return;
+      updateDpad(e.clientX, e.clientY);
+    });
+
+    function onRelease(e) {
+      if (e.pointerId !== activePointerId) return;
+      activePointerId = null;
+      runtimeState[el.id].dpadMask = 0;
+      cells.UP.classList.remove("active");
+      cells.DOWN.classList.remove("active");
+      cells.LEFT.classList.remove("active");
+      cells.RIGHT.classList.remove("active");
+      sendFrameNow();
+    }
+
+    dom.addEventListener("pointerup", onRelease);
+    dom.addEventListener("pointercancel", onRelease);
+    dom.addEventListener("lostpointercapture", onRelease);
+  }
+
+  // Edit mode drag-to-move, corner-resize, and tap-to-edit
+  function bindEditDragAndResize(dom, handleEl, el) {
+    let dragPointerId = null;
+    let isResizing = false;
+    let startX = 0, startY = 0;
+    let startElX = 0, startElY = 0, startElW = 0, startElH = 0;
+    let moved = false;
+
+    function snap2(v) {
+      return Math.round(v / 2) * 2;
+    }
+
+    dom.addEventListener("pointerdown", function (e) {
+      if (!editMode) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (dragPointerId !== null) return;
+      dragPointerId = e.pointerId;
+      isResizing = (e.target === handleEl);
+      startX = e.clientX;
+      startY = e.clientY;
+      startElX = el.x;
+      startElY = el.y;
+      startElW = el.w;
+      startElH = el.h;
+      moved = false;
+      try { dom.setPointerCapture(e.pointerId); } catch (_) {}
+    });
+
+    dom.addEventListener("pointermove", function (e) {
+      if (!editMode || e.pointerId !== dragPointerId) return;
+      const dxPx = e.clientX - startX;
+      const dyPx = e.clientY - startY;
+      if (Math.hypot(dxPx, dyPx) > 8) {
+        moved = true;
+      }
+      if (!moved) return;
+
+      const dxPct = (dxPx / window.innerWidth) * 100;
+      const dyPct = (dyPx / window.innerHeight) * 100;
+
+      if (isResizing) {
+        const minW = Math.ceil((64 / Math.max(320, window.innerWidth)) * 100);
+        const minH = Math.ceil((64 / Math.max(240, window.innerHeight)) * 100);
+        el.w = Math.max(minW, Math.min(100 - el.x, snap2(startElW + dxPct)));
+        el.h = Math.max(minH, Math.min(100 - el.y, snap2(startElH + dyPct)));
+        dom.style.width = el.w + "%";
+        dom.style.height = el.h + "%";
+      } else {
+        el.x = Math.max(0, Math.min(100 - el.w, snap2(startElX + dxPct)));
+        el.y = Math.max(0, Math.min(100 - el.h, snap2(startElY + dyPct)));
+        dom.style.left = el.x + "%";
+        dom.style.top = el.y + "%";
+      }
+    });
+
+    function finishEditGesture(e) {
+      if (!editMode || e.pointerId !== dragPointerId) return;
+      dragPointerId = null;
+      if (moved) {
+        saveLayoutsToServer();
+      } else {
+        openPropertyEditor(el);
+      }
+    }
+
+    dom.addEventListener("pointerup", finishEditGesture);
+    dom.addEventListener("pointercancel", finishEditGesture);
+  }
+
+  function openPropertyEditor(el) {
+    editingElementId = el.id;
+    propLabel.value = el.label || "";
+    propType.value = el.type || "button";
+    propTarget.value = el.target || "A";
+    propHold.value = el.hold ? "true" : "false";
+    propW.value = el.w;
+    propH.value = el.h;
+    updatePropModalVisibility();
+    propModal.classList.add("open");
+  }
+
+  function updatePropModalVisibility() {
+    const t = propType.value;
+    document.getElementById("prop-hold-row").style.display = (t === "slider") ? "flex" : "none";
+    document.getElementById("prop-target-row").style.display = (t === "calibrate" || t === "dpad") ? "none" : "flex";
+  }
+
+  propType.addEventListener("change", updatePropModalVisibility);
+
+  document.getElementById("prop-cancel-btn").addEventListener("click", function () {
+    propModal.classList.remove("open");
+  });
+
+  document.getElementById("prop-save-btn").addEventListener("click", function () {
+    const layout = getActiveLayout();
+    if (!layout) return;
+    const el = layout.elements.find(function (item) { return item.id === editingElementId; });
+    if (el) {
+      el.label = propLabel.value.trim() || "BTN";
+      el.type = propType.value;
+      el.toggle = (el.type === "toggle");
+      el.target = el.type === "calibrate" ? "CALIBRATE" : (el.type === "dpad" ? "dpad" : propTarget.value);
+      el.hold = (propHold.value === "true");
+      el.w = Math.max(8, Math.min(80, parseInt(propW.value, 10) || el.w));
+      el.h = Math.max(12, Math.min(92, parseInt(propH.value, 10) || el.h));
+      el.x = Math.max(0, Math.min(100 - el.w, el.x));
+      el.y = Math.max(0, Math.min(100 - el.h, el.y));
+      delete runtimeState[el.id];
+      renderStage();
+      saveLayoutsToServer();
+    }
+    propModal.classList.remove("open");
+  });
+
+  document.getElementById("prop-del-btn").addEventListener("click", function () {
+    const layout = getActiveLayout();
+    if (!layout) return;
+    layout.elements = layout.elements.filter(function (item) { return item.id !== editingElementId; });
+    delete runtimeState[editingElementId];
+    renderStage();
+    saveLayoutsToServer();
+    propModal.classList.remove("open");
+  });
+
+  // Topbar buttons
+  editBtn.addEventListener("click", function () {
+    editMode = !editMode;
+    document.body.classList.toggle("edit-mode", editMode);
+    editBtn.classList.toggle("active", editMode);
+    addBtn.style.display = editMode ? "inline-block" : "none";
+    // Clear active inputs when entering edit mode
+    Object.keys(runtimeState).forEach(function (k) {
+      runtimeState[k] = { pressed: false, latched: false, value: 0, jx: 0, jy: 0, dpadMask: 0 };
+    });
+    sendFrameNow();
+  });
+
+  addBtn.addEventListener("click", function () {
+    const layout = getActiveLayout();
+    if (!layout) return;
+    const newEl = {
+      id: "el_" + Date.now(),
+      type: "button",
+      label: "NEW BTN",
+      target: "A",
+      x: 42,
+      y: 42,
+      w: 16,
+      h: 20,
+      toggle: false,
+      hold: false
+    };
+    layout.elements.push(newEl);
+    renderStage();
+    saveLayoutsToServer();
+    openPropertyEditor(newEl);
+  });
+
+  function refreshMenuModal() {
+    menuLayoutSelect.innerHTML = "";
+    Object.keys(layoutsStore.layouts).forEach(function (name) {
+      const opt = document.createElement("option");
+      opt.value = name;
+      opt.textContent = name;
+      if (name === layoutsStore.active) opt.selected = true;
+      menuLayoutSelect.appendChild(opt);
+    });
+    const layout = getActiveLayout();
+    if (layout) {
+      menuGyroSelect.value = layout.gyro || "left_stick_x";
+    }
+  }
+
+  menuBtn.addEventListener("click", function () {
+    refreshMenuModal();
+    menuModal.classList.add("open");
+  });
+
+  document.getElementById("menu-close-btn").addEventListener("click", function () {
+    menuModal.classList.remove("open");
+  });
+
+  menuLayoutSelect.addEventListener("change", function () {
+    layoutsStore.active = menuLayoutSelect.value;
+    Object.keys(runtimeState).forEach(function (k) { delete runtimeState[k]; });
+    renderStage();
+    refreshMenuModal();
+    saveLayoutsToServer();
+  });
+
+  menuGyroSelect.addEventListener("change", function () {
+    const layout = getActiveLayout();
+    if (layout) {
+      layout.gyro = menuGyroSelect.value;
+      saveLayoutsToServer();
+    }
+  });
+
+  document.getElementById("menu-dup-btn").addEventListener("click", function () {
+    const src = getActiveLayout();
+    if (!src) return;
+    const newName = prompt("Duplicate layout name:", src.name + " Copy");
+    if (!newName || !newName.trim()) return;
+    const clean = newName.trim();
+    const copy = JSON.parse(JSON.stringify(src));
+    copy.name = clean;
+    layoutsStore.layouts[clean] = copy;
+    layoutsStore.active = clean;
+    renderStage();
+    refreshMenuModal();
+    saveLayoutsToServer();
+  });
+
+  document.getElementById("menu-ren-btn").addEventListener("click", function () {
+    const oldName = layoutsStore.active;
+    const src = getActiveLayout();
+    if (!src) return;
+    const newName = prompt("Rename layout:", oldName);
+    if (!newName || !newName.trim() || newName.trim() === oldName) return;
+    const clean = newName.trim();
+    src.name = clean;
+    layoutsStore.layouts[clean] = src;
+    delete layoutsStore.layouts[oldName];
+    layoutsStore.active = clean;
+    renderStage();
+    refreshMenuModal();
+    saveLayoutsToServer();
+  });
+
+  document.getElementById("menu-del-btn").addEventListener("click", function () {
+    const names = Object.keys(layoutsStore.layouts);
+    if (names.length <= 1) return;
+    delete layoutsStore.layouts[layoutsStore.active];
+    layoutsStore.active = Object.keys(layoutsStore.layouts)[0];
+    renderStage();
+    refreshMenuModal();
+    saveLayoutsToServer();
+  });
+
+  document.getElementById("menu-reset-btn").addEventListener("click", async function () {
+    try {
+      const resp = await fetch("/api/layouts", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reset_presets: true })
+      });
+      if (resp.ok) {
+        layoutsStore = await resp.json();
+        Object.keys(runtimeState).forEach(function (k) { delete runtimeState[k]; });
+        renderStage();
+        refreshMenuModal();
+      }
+    } catch (_) {}
+  });
+
+  document.getElementById("menu-debug-btn").addEventListener("click", function () {
+    debugVisible = !debugVisible;
+    debugOverlay.classList.toggle("visible", debugVisible);
+  });
+
+  async function loadLayoutsFromServer() {
+    try {
+      const resp = await fetch("/api/layouts", { cache: "no-store" });
+      if (resp.ok) {
+        layoutsStore = await resp.json();
+        renderStage();
+      }
+    } catch (_) {}
+  }
+
+  async function saveLayoutsToServer() {
+    try {
+      await fetch("/api/layouts", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(layoutsStore)
+      });
+    } catch (_) {}
+  }
+
+  // WebSocket management
+  function connectWebSocket() {
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+      return;
+    }
+
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    const wsUrl = proto + "//" + location.host + "/ws";
+
+    try {
+      ws = new WebSocket(wsUrl);
+    } catch (_) {
+      scheduleReconnect();
+      return;
+    }
+
+    ws.addEventListener("open", function () {
+      statusDot.classList.add("connected");
+      seq = 0;
+    });
+
+    ws.addEventListener("message", function (ev) {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (typeof msg.p === "number") {
+          lastRttMs = Math.max(0, performance.now() - msg.p);
+          rttCorner.textContent = "RTT: " + lastRttMs.toFixed(1) + " ms";
+        } else if (msg.type === "layouts" && msg.data) {
+          layoutsStore = msg.data;
+          Object.keys(runtimeState).forEach(function (k) { delete runtimeState[k]; });
+          renderStage();
+        }
+      } catch (_) {}
+    });
+
+    ws.addEventListener("close", function () {
+      statusDot.classList.remove("connected");
+      scheduleReconnect();
+    });
+
+    ws.addEventListener("error", function () {
+      statusDot.classList.remove("connected");
+    });
+  }
+
+  function scheduleReconnect() {
+    if (!reconnectTimer) {
+      reconnectTimer = setTimeout(connectWebSocket, 1000);
+    }
+  }
+
+  async function requestWakeLock() {
+    if ("wakeLock" in navigator) {
+      try {
+        wakeLockSentinel = await navigator.wakeLock.request("screen");
+        wakeLockSentinel.addEventListener("release", function () {
+          wakeLockSentinel = null;
+        });
+      } catch (_) {}
+    }
+  }
+
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "visible") {
+      requestWakeLock();
+      connectWebSocket();
+    } else {
+      Object.keys(runtimeState).forEach(function (k) {
+        runtimeState[k].pressed = false;
+        runtimeState[k].jx = 0;
+        runtimeState[k].jy = 0;
+        runtimeState[k].dpadMask = 0;
+        const layout = getActiveLayout();
+        const el = layout && layout.elements.find(function (x) { return x.id === k; });
+        if (el && !el.hold) {
+          runtimeState[k].value = 0;
+        }
+      });
+      sendFrameNow();
+    }
+  });
+
+  window.addEventListener("contextmenu", function (e) {
+    e.preventDefault();
+  });
+
+  async function startSensorsAndFullscreen() {
+    if (typeof DeviceMotionEvent !== "undefined" && typeof DeviceMotionEvent.requestPermission === "function") {
+      try { await DeviceMotionEvent.requestPermission(); } catch (_) {}
+    }
+    if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
+      try { await DeviceOrientationEvent.requestPermission(); } catch (_) {}
+    }
+
+    window.addEventListener("devicemotion", onDeviceMotion, { passive: true });
+    window.addEventListener("deviceorientation", onDeviceOrientation, { passive: true });
+
+    if (document.documentElement.requestFullscreen) {
+      try { await document.documentElement.requestFullscreen(); } catch (_) {}
+    }
+    if (screen.orientation && typeof screen.orientation.lock === "function") {
+      try { await screen.orientation.lock("landscape"); } catch (_) {}
+    }
+
+    await requestWakeLock();
+    await loadLayoutsFromServer();
+    connectWebSocket();
+  }
+
+  startOverlay.addEventListener("pointerdown", function (e) {
+    e.preventDefault();
+    vibrateShort();
+    startOverlay.classList.add("hidden");
+    startSensorsAndFullscreen();
+  });
+
+  // Load layout immediately so it is ready behind the overlay
+  loadLayoutsFromServer();
+
+  // Fixed 60 Hz frame sender
+  setInterval(function () {
+    const r = Math.round(currentRoll * 10) / 10;
+    rollReadout.textContent = (r >= 0 ? "+" : "") + r.toFixed(1) + "\u00B0";
+    sendFrameNow();
+
+    if (debugVisible) {
+      const out = aggregateOutputs();
+      const buf = ws ? ws.bufferedAmount : 0;
+      debugOverlay.innerHTML =
+        "SEQ: " + seq + " | FPS: " + lastFpsVal + " | SKIP: " + skippedFrames + "<br>" +
+        "RTT: " + lastRttMs.toFixed(1) + " ms | BUF: " + buf + " B<br>" +
+        "ROLL: " + currentRoll.toFixed(2) + "&deg; | BTNS: 0x" + out.b.toString(16) + "<br>" +
+        "AXES: [" + out.a.join(", ") + "]<br>" +
+        "KEYS: " + (out.k.length ? out.k.join(",") : "none");
+    }
+  }, 1000 / 60);
+
+  // 1 Hz Ping/Pong + FPS counter
+  setInterval(function () {
+    const now = performance.now();
+    const dt = (now - lastFpsTime) / 1000.0;
+    if (dt > 0) {
+      lastFpsVal = Math.round(sentFramesCount / dt);
+    }
+    sentFramesCount = 0;
+    lastFpsTime = now;
+
+    if (ws && ws.readyState === WebSocket.OPEN && ws.bufferedAmount <= 2048) {
+      ws.send(JSON.stringify({
+        p: Math.round(now * 100) / 100,
+        rtt: Math.round(lastRttMs * 100) / 100,
+        sk: skippedFrames
+      }));
+    }
+  }, 1000);
+})();
+</script>
+</body>
+</html>
